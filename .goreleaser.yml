@@ -1,0 +1,180 @@
+version: 2
+project_name: dg-lab-proxy
+
+builds:
+  - &darwin-build
+    id: darwin-arm64
+    builder: rust
+    command: build
+    binary: dg-lab-proxy
+    skip: '{{ ne (envOrDefault "BUILD_PLATFORM" "linux-windows") "macos" }}'
+    targets: [aarch64-apple-darwin]
+    flags: [--release, --package=dg-lab-proxy, --bin=dg-lab-proxy]
+
+  - &darwin-amd64-build
+    <<: *darwin-build
+    id: darwin-amd64-v2
+    targets: [x86_64-apple-darwin]
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v2'
+
+  - <<: *darwin-amd64-build
+    id: darwin-amd64-v3
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v3'
+
+  - &linux-build
+    <<: *darwin-build
+    id: linux-arm
+    command: zigbuild
+    flags: [--release, --package=dg-lab-proxy, --bin=dg-lab-proxy, --features=tokio-tungstenite/native-tls-vendored]
+    skip: '{{ ne (envOrDefault "BUILD_PLATFORM" "linux-windows") "linux-windows" }}'
+    targets: [aarch64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf]
+
+  - &linux-amd64-build
+    <<: *linux-build
+    id: linux-amd64-v2
+    targets: [x86_64-unknown-linux-gnu]
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v2'
+
+  - <<: *linux-amd64-build
+    id: linux-amd64-v3
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v3'
+
+  - &windows-amd64-build
+    <<: *linux-build
+    id: windows-amd64-v2
+    command: build
+    targets: [x86_64-pc-windows-gnu]
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v2'
+
+  - <<: *windows-amd64-build
+    id: windows-amd64-v3
+    env:
+      - 'RUSTFLAGS={{ index .Env "RUSTFLAGS" }} -C target-cpu=x86-64-v3'
+
+archives:
+  - &amd64-archive
+    id: amd64-v2
+    formats: [tar.zst]
+    zstd: &zstd
+      level: better
+    ids: [linux-amd64-v2, windows-amd64-v2, darwin-amd64-v2]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_v2"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: ["LICENS[E]", "proxy.example.tom[l]"]
+
+  - <<: *amd64-archive
+    id: amd64-v3
+    ids: [linux-amd64-v3, windows-amd64-v3, darwin-amd64-v3]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_v3"
+
+  - id: arm
+    formats: [tar.zst]
+    zstd: *zstd
+    ids: [linux-arm, darwin-arm64]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ if eq .Arch \"arm\" }}armv{{ .Arm }}{{ else }}{{ .Arch }}{{ end }}"
+    files: ["LICENS[E]", "proxy.example.tom[l]"]
+
+scoops:
+  - ids: [amd64-v2]
+    description: &description A WebSocket proxy for DG-LAB Socket 4
+    homepage: &homepage https://github.com/Sn0wo2/dg-lab-proxy
+    license: Apache-2.0
+    commit_author:
+      name: github-actions[bot]
+      email: 41898282+github-actions[bot]@users.noreply.github.com
+    skip_upload: '{{ if index .Env "SCOOP_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: Sn0wo2
+      name: situla
+      token: '{{ .Env.SCOOP_TOKEN }}'
+    directory: bucket
+
+winget:
+  - ids: [amd64-v2]
+    publisher: Sn0wo2
+    short_description: *description
+    homepage: *homepage
+    publisher_url: https://github.com/Sn0wo2
+    publisher_support_url: &issues https://github.com/Sn0wo2/dg-lab-proxy/issues
+    license: Apache-2.0
+    license_url: &license_url https://github.com/Sn0wo2/dg-lab-proxy/blob/main/LICENSE
+    skip_upload: '{{ if index .Env "WINGET_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: Sn0wo2
+      name: winget-pkgs
+      token: '{{ .Env.WINGET_TOKEN }}'
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
+chocolateys:
+  - ids: [amd64-v2]
+    project_url: *homepage
+    project_source_url: *homepage
+    package_source_url: https://github.com/Sn0wo2/dg-lab-proxy/blob/main/.goreleaser.yml
+    bug_tracker_url: *issues
+    license_url: *license_url
+    owners: Sn0wo2
+    authors: Sn0wo2
+    summary: *description
+    description: A WebSocket proxy for DG-LAB Socket 4.
+    tags: rust cli
+    release_notes: https://github.com/Sn0wo2/dg-lab-proxy/releases/tag/{{ .Tag }}
+    api_key: '{{ if not .Prerelease }}{{ index .Env "CHOCOLATEY_API_KEY" }}{{ end }}'
+
+snapshot:
+  version_template: "{{ .Version }}-next"
+
+checksum:
+  extra_files:
+    - glob: target/darwin/*.tar.zst
+
+changelog:
+  use: github
+  groups:
+    - title: 「Features」
+      regexp: "^.*feat(?:\\([^)]+\\))?:+.*$"
+    - title: 「Bug Fixes」
+      regexp: "^.*fix(?:\\([^)]+\\))?:+.*$"
+      order: 1
+    - title: 「Performance Improvements」
+      regexp: "^.*perf(?:\\([^)]+\\))?:+.*$"
+      order: 2
+    - title: 「Documentation」
+      regexp: "^.*docs(?:\\([^)]+\\))?:+.*$"
+      order: 3
+    - title: 「Maintenance & Chores」
+      regexp: "^.*chore(?:\\([^)]+\\))?:+.*$"
+      order: 4
+    - title: 「Code Refactoring」
+      regexp: "^.*refactor(?:\\([^)]+\\))?:+.*$"
+      order: 5
+    - title: 「Tests」
+      regexp: "^.*test(?:\\([^)]+\\))?:+.*$"
+      order: 6
+    - title: 「Dependency Updates」
+      regexp: "^.*deps(?:\\([^)]+\\))?:+.*$"
+      order: 7
+    - title: 「Others」
+      order: 999
+
+release:
+  extra_files:
+    - glob: dist/*.nupkg
+    - glob: target/darwin/*.tar.zst
+  prerelease: auto
+  replace_existing_artifacts: true
+  header: |
+    {{ if .Prerelease }}
+    > ⚠️ **WARNING: This is a pre-release version and is not recommended for production use.**
+    {{ end }}

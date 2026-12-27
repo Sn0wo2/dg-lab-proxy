@@ -1,0 +1,58 @@
+name: Build release archives
+description: Build and package the cross-platform Rust binaries with GoReleaser
+inputs:
+  platform:
+    description: Build platform group
+    required: true
+  args:
+    description: Extra GoReleaser release arguments
+  version:
+    description: Version used when building release archives
+  artifacts:
+    description: Archive paths to upload
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: stable
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: build-${{ inputs.platform }}
+        cache-workspace-crates: true
+        save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+    - if: inputs.platform == 'linux-windows'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-zigbuild
+
+    - if: inputs.platform == 'linux-windows'
+      name: Install mingw-w64
+      run: command -v x86_64-w64-mingw32-gcc || (sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix)
+      shell: bash
+
+    - if: inputs.platform == 'linux-windows'
+      uses: mlugg/setup-zig@v2
+
+    - uses: goreleaser/goreleaser-action@v7
+      if: inputs.args != ''
+      with:
+        args: release --clean ${{ inputs.args }}
+      env:
+        BUILD_PLATFORM: ${{ inputs.platform }}
+        GORELEASER_CURRENT_TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
+        GITHUB_TOKEN: ${{ github.token }}
+
+    - uses: Sn0wo2/actions/zstd-zip@v1
+      if: inputs.platform == 'linux-windows' && inputs.args != ''
+
+    - uses: actions/upload-artifact@v7
+      if: inputs.artifacts != ''
+      with:
+        name: ${{ github.event.repository.name }}-${{ inputs.platform }}-builds
+        path: ${{ inputs.artifacts }}
+        compression-level: 0
+        retention-days: ${{ inputs.platform == 'macos' && github.workflow == 'Release' && 1 || 3 }}
+        if-no-files-found: error
