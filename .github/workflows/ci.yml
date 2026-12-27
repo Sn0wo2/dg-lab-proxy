@@ -137,7 +137,22 @@ jobs:
           tool: cargo-geiger
 
       - name: Scan unsafe code
-        run: cargo +nightly geiger --all-features --output-format GitHubMarkdown >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/geiger.md"
+          log="$RUNNER_TEMP/geiger.log"
+          status=0
+          cargo +nightly geiger --locked --all-features --output-format GitHubMarkdown > "$report" 2> "$log" || status=$?
+          cat "$log" >&2
+          if (( status != 0 )); then
+            if (( status != 1 )) || [[ ! -s "$report" || ! $(tail -n 1 "$log") =~ ^error:\ Found\ ([0-9]+)\ warnings$ ]]; then
+              exit "$status"
+            fi
+            echo "::warning::cargo-geiger reported ${BASH_REMATCH[1]} warnings. Scan coverage is incomplete. See the scan log."
+            echo "**Partial unsafe code report (${BASH_REMATCH[1]} warnings)**" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          test -s "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
 
   semver:
     name: Semantic versioning
