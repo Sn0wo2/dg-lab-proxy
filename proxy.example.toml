@@ -1,0 +1,11 @@
+listen = "0.0.0.0:9999"
+
+[[upstream]]
+name = "music"
+url = "ws://127.0.0.1:9998/v4?tid=REPLACE_MUSIC_ID"
+channel = "A"
+
+[[upstream]]
+name = "game"
+url = "ws://127.0.0.1:9997/v4?tid=REPLACE_GAME_ID"
+channel = "B"
